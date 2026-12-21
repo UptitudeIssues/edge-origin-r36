@@ -1,3 +1,4 @@
+import { connect } from 'cloudflare:sockets';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 function maskHost(s, h) {
@@ -36,6 +37,43 @@ async function one(rawUrl, headersObj, cfOpt, maxlen, maskH) {
     };
   } catch (e) {
     return { err: String((e && e.message) || e).slice(0, 120), ms: Date.now() - t0, st: 0 };
+  }
+}
+
+
+async function sockProbe(ip, port, opts, tlsOpts, reqStr, maxBytes, timeoutMs) {
+  const t0 = Date.now();
+  try {
+    let sock = connect({ hostname: ip, port: port }, opts || {});
+    if (tlsOpts) {
+      let s2 = sock.startTls(tlsOpts);
+      if (s2 && typeof s2.then === 'function') s2 = await s2;
+      sock = s2;
+    }
+    const writer = sock.writable.getWriter();
+    await writer.write(new TextEncoder().encode(reqStr));
+    try { await writer.close(); } catch (e) {}
+    const reader = sock.readable.getReader();
+    const chunks = []; let total = 0;
+    const deadline = Date.now() + (timeoutMs || 4000);
+    while (total < (maxBytes || 2048)) {
+      const rd = await Promise.race([
+        reader.read(),
+        new Promise(function (res) { setTimeout(function () { res({ timeout: true }); }, Math.max(1, deadline - Date.now())); }),
+      ]);
+      if (rd.timeout) break;
+      if (rd.done) break;
+      if (rd.value) { chunks.push(rd.value); total += rd.value.length; }
+      if (Date.now() > deadline) break;
+    }
+    try { reader.releaseLock(); } catch (e) {}
+    try { sock.close(); } catch (e) {}
+    const all = new Uint8Array(total); let off = 0;
+    for (const c of chunks) { all.set(c, off); off += c.length; }
+    const text = new TextDecoder().decode(all.slice(0, maxBytes || 2048));
+    return { len: total, ms: Date.now() - t0, snip: text.replace(/\r/g, '').replace(/\s+/g, ' ').slice(0, 700) };
+  } catch (e) {
+    return { err: String((e && e.message) || e).slice(0, 160), ms: Date.now() - t0 };
   }
 }
 
@@ -95,6 +133,26 @@ export default {
       } catch (e) { T.h_app = { err: String(e && e.message || e).slice(0, 120) }; }
       T.h_lower = await one(base, { host: host }, null, 200, host);
       T.xfh = await one(base, { 'X-Forwarded-Host': host, Host: host }, null, 200, host);
+      out.tests = T;
+      return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json' } });
+    }
+
+    if (mode === 'sock') {
+      const ip = q.get('ip') || '49.12.4.167';
+      const port = parseInt(q.get('port') || '80', 10);
+      const sch = q.get('sock') || 'http';
+      out.ip = ip; out.port = port;
+      const T = {};
+      const reqHttp = 'GET / HTTP/1.1\r\nHost: ' + host + '\r\nUser-Agent: ' + UA + '\r\nAccept: */*\r\nConnection: close\r\n\r\n';
+      const reqCtrl = 'GET / HTTP/1.1\r\nHost: ' + ctrl + '\r\nUser-Agent: ' + UA + '\r\nAccept: */*\r\nConnection: close\r\n\r\n';
+      if (sch === 'http' || sch === 'both') {
+        T.sock80_host = await sockProbe(ip, port, { secureTransport: 'off' }, null, reqHttp, 2048, 5000);
+        T.sock80_ctrl = await sockProbe(ip, port, { secureTransport: 'off' }, null, reqCtrl, 2048, 5000);
+      }
+      if (sch === 'tls' || sch === 'both') {
+        T.tls_starttls_sni = await sockProbe(ip, port, { secureTransport: 'starttls' }, { expectedServerHostname: host }, reqHttp, 2048, 6000);
+        T.tls_on = await sockProbe(ip, port, { secureTransport: 'on' }, null, reqHttp, 2048, 6000);
+      }
       out.tests = T;
       return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json' } });
     }
