@@ -178,41 +178,50 @@ export default {
         try { const j = await request.json(); ips = j.ips || []; } catch (e) { out.err = 'bad body'; }
       }
       ips = ips.map(function (x) { return String(x).trim(); }).filter(Boolean);
-      const cap = parseInt(q.get('cap') || '12', 10);
+      const cap = parseInt(q.get('cap') || '5', 10);
       ips = ips.slice(0, cap);
       const port = parseInt(q.get('port') || '80', 10);
       const path = q.get('path') || '/';
-      const to = parseInt(q.get('to') || '3000', 10);
+      const to = parseInt(q.get('to') || '1500', 10);
       const both = (q.get('both') || '1') === '1';
-      const useDns = q.get('dns') === '1';
-      const par = parseInt(q.get('par') || '6', 10);
+      const par = parseInt(q.get('par') || '10', 10);
       const t0 = Date.now();
+      const tasks = [];
+      for (const ip of ips) {
+        tasks.push({ ip: ip, kind: 'p' });
+        if (both) tasks.push({ ip: ip, kind: 'c' });
+      }
+      const byIp = {};
+      for (const ip of ips) byIp[ip] = { ip: ip };
+      let ti = 0;
+      async function runner() {
+        while (true) {
+          const k = ti++;
+          if (k >= tasks.length) return;
+          const tk = tasks[k];
+          const r = await sockProbe(tk.ip, port, tk.kind === 'p' ? host : ctrl, path, to, 1536);
+          if (tk.kind === 'p') byIp[tk.ip].p = r; else byIp[tk.ip].c = r;
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(par, tasks.length) }, function () { return runner(); }));
+      let ok = 0, err = 0;
       const res = [];
       const cand = [];
-      let ok = 0, err = 0;
-      for (let base = 0; base < ips.length; base += par) {
-        const batch = ips.slice(base, base + par);
-        const rs = await Promise.all(batch.map(async function (ip) {
-          const ch = useDns ? (ip + '.sslip.io') : ip;
-          const p = await sockProbe(ch, port, host, path, to, 1536);
-          let c = null;
-          if (both) c = await sockProbe(ch, port, ctrl, path, to, 1536);
-          return { ip: ip, p: p, c: c };
-        }));
-        for (const r of rs) {
-          const p = r.p;
-          if (!p.st) err++; else ok++;
-          const locHit = /p2pb2b|peatio|barong/i.test(p.loc || '');
-          const bodyHit = /peatio|barong|ticker_id|base_unit|quote_unit|p2pb2b/i.test(maskHost(p.snip || '', host));
-          let d = false;
-          if (r.c) {
-            const c = r.c;
-            d = (p.st !== c.st) || (p.len !== c.len) || (p.loc !== c.loc) || (p.snip !== c.snip);
-          }
-          const interesting = p.st > 0 && (locHit || bodyHit || d);
-          if (interesting) cand.push({ ip: r.ip, p: p, c: r.c });
-          res.push([r.ip, p.st, p.len, p.ms, p.timedOut ? 1 : 0]);
+      for (const ip of ips) {
+        const o = byIp[ip]; const p = o.p || { st: 0 }; const c = o.c || null;
+        if (!p.st) err++; else ok++;
+        const norm = function (x) { return String(x || '').split(host).join('<H>').toLowerCase(); };
+        let d = false;
+        if (c) {
+          d = (p.st !== c.st) || (p.len !== c.len) || (norm(p.loc) !== norm(String(c.loc || '').split(ctrl).join('<H>'))) ||
+            (norm(p.snip) !== String(c.snip || '').split(ctrl).join('<H>').toLowerCase()) ||
+            (!!p.timedOut !== !!c.timedOut);
         }
+        const bodyHit = /peatio|barong|ticker_id|base_unit|quote_unit|p2pb2b|maintenance/i.test(norm(p.snip || ''));
+        const locHit = /p2pb2b|peatio|barong/i.test(p.loc || '');
+        const interesting = p.st > 0 && (bodyHit || locHit || d);
+        if (interesting) cand.push({ ip: ip, p: p, c: c, hit: [bodyHit ? 'body' : '', locHit ? 'loc' : '', d ? 'diff' : ''].join(',') });
+        res.push([ip, p.st, p.len, p.ms, p.timedOut ? 1 : 0]);
       }
       out.n = ips.length; out.ok = ok; out.err = err; out.ms = Date.now() - t0;
       out.cand = cand.slice(0, 20);
