@@ -1,0 +1,20 @@
+name: cfw36
+on:
+  workflow_dispatch:
+    inputs:
+      worker:
+        required: true
+        default: 'cfw_worker.js'
+      tests:
+        required: true
+        default: '[{"ip":"49.12.4.167"}]'
+jobs:
+  cfw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: run-cfw-probe
+        run: |
+          echo "RUNNER_IP: $(curl -s -m 10 https://api.ipify.org)"
+          python3 -u cfw_probe.py "${{ inputs.worker }}" '${{ inputs.tests }}'
