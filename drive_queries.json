@@ -1,5 +1,4 @@
 [
- {"name": "one_49_12_4_167", "qs": "?mode=one&ip=49.12.4.167&host=p2pb2b.com&path=/"},
- {"name": "one_195_201_135_48", "qs": "?mode=one&ip=195.201.135.48&host=p2pb2b.com&path=/"},
- {"name": "one_49_12_65_116", "qs": "?mode=one&ip=49.12.65.116&host=p2pb2b.com&path=/"}
+ {"name": "one2_49_12_4_167", "qs": "?mode=one2&ip=49.12.4.167&host=p2pb2b.com"},
+ {"name": "one2_49_12_65_116", "qs": "?mode=one2&ip=49.12.65.116&host=p2pb2b.com"}
 ]

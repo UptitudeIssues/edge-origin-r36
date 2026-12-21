@@ -4,10 +4,10 @@ on:
     inputs:
       url:
         required: true
-        default: 'https://edge-fetch-preview.marred-launch.workers.dev'
+        default: ''
       script:
         required: true
-        default: 'cfw_access3.js'
+        default: 'deploy_and_drive.py'
       headful:
         required: false
         default: '0'
@@ -30,7 +30,9 @@ jobs:
           echo "CHROME: $(/usr/bin/google-chrome --version 2>/dev/null || echo none)"
           mkdir -p work && cd work && npm init -y >/dev/null 2>&1
           npm install puppeteer-core@23 >/dev/null 2>&1 || npm install puppeteer-core >/dev/null 2>&1
-          if [ "${HEADFUL}" = "1" ]; then
+          if [[ "${{ inputs.script }}" == *.py ]]; then
+            python3 -u ../${{ inputs.script }}
+          elif [ "${HEADFUL}" = "1" ]; then
             NODE_PATH=$PWD/node_modules xvfb-run -a -s "-screen 0 1366x900x24" node ../${{ inputs.script }}
           else
             NODE_PATH=$PWD/node_modules node ../${{ inputs.script }}
