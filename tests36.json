@@ -1,11 +1,36 @@
 {
-  "name": "edge-fetch-preview",
-  "tests": [
-    {"name": "one_49_12_4_167", "qs": "?mode=one&ip=49.12.4.167&host=p2pb2b.com&path=/", "max": 4000},
-    {"name": "one_195_201_135_48", "qs": "?mode=one&ip=195.201.135.48&host=p2pb2b.com&path=/", "max": 4000},
-    {"name": "one_49_12_65_116", "qs": "?mode=one&ip=49.12.65.116&host=p2pb2b.com&path=/", "max": 4000}
-  ],
-  "bulk": [
-    {"name": "sample5", "qs": "mode=bulk&scheme=http&path=/&cap=5", "ips": ["49.12.4.167", "195.201.135.48", "49.12.65.116", "116.202.84.185", "49.12.124.186"], "max": 6000}
-  ]
+ "name": "edge-fetch-preview",
+ "tests": [
+  {
+   "name": "one_49_12_4_167",
+   "qs": "?mode=one&ip=49.12.4.167&host=p2pb2b.com&path=/",
+   "max": 4000
+  },
+  {
+   "name": "one_195_201_135_48",
+   "qs": "?mode=one&ip=195.201.135.48&host=p2pb2b.com&path=/",
+   "max": 4000
+  },
+  {
+   "name": "one_49_12_65_116",
+   "qs": "?mode=one&ip=49.12.65.116&host=p2pb2b.com&path=/",
+   "max": 4000
+  }
+ ],
+ "bulk": [
+  {
+   "name": "sample5",
+   "qs": "mode=bulk&scheme=http&path=/&cap=5",
+   "ips": [
+    "49.12.4.167",
+    "195.201.135.48",
+    "49.12.65.116",
+    "116.202.84.185",
+    "49.12.124.186"
+   ],
+   "max": 6000
+  }
+ ],
+ "skip_deploy": true,
+ "worker_url": "https://edge-fetch-preview.marred-launch.workers.dev"
 }
