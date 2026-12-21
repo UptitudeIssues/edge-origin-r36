@@ -94,6 +94,8 @@ async function callWorker(ips) {
   let next = 0, done = 0, okIP = 0, errIP = 0, nCand = 0, bad = 0;
   const t0 = Date.now();
   const outFd = fs.openSync(OUT, 'a');
+  const weakFd = fs.openSync(OUT + '.weak', 'a');
+  let nWeak = 0;
 
   async function worker() {
     while (true) {
@@ -111,6 +113,15 @@ async function callWorker(ips) {
           fs.writeSync(outFd, JSON.stringify({ src: 'cfbulk', port: PORT, ip: c.ip, p: c.p, c: c.c }) + '\n');
         }
       }
+      if (res.r && res.r.length) {
+        const candSet = new Set((res.cand || []).map((c) => c.ip));
+        for (const row of res.r) {
+          if (row && row[5] === 1 && !candSet.has(row[0])) {
+            fs.writeSync(weakFd, row[0] + '\n');
+            nWeak++;
+          }
+        }
+      }
       done++;
       if (done % 10 === 0 || done === batches.length) {
         const el = (Date.now() - t0) / 1000;
@@ -120,8 +131,8 @@ async function callWorker(ips) {
     }
   }
   await Promise.all(Array.from({ length: CONC }, () => worker()));
-  fs.closeSync(outFd);
+  fs.closeSync(outFd); try { fs.closeSync(weakFd); } catch (e) {}
   const el = (Date.now() - t0) / 1000;
-  log('SUMMARY total_ips', ips.length, 'batches', batches.length, 'ok', okIP, 'err', errIP, 'cand', nCand, 'bad', bad, 'elapsed_s', el.toFixed(1), 'rate_ip_s', (ips.length / el).toFixed(1));
+  log('SUMMARY total_ips', ips.length, 'batches', batches.length, 'ok', okIP, 'err', errIP, 'cand', nCand, 'weak', nWeak, 'bad', bad, 'elapsed_s', el.toFixed(1), 'rate_ip_s', (ips.length / el).toFixed(1));
   await browser.close().catch(() => {});
 })().catch((e) => { console.log('FATAL', e.stack || e.message); process.exit(1); });

@@ -66,6 +66,7 @@ jobs:
           name: r36-${{ inputs.shard }}
           path: |
             out_*.jsonl
+            out_*.jsonl.weak
             stat_*.json
           if-no-files-found: ignore
           retention-days: 2

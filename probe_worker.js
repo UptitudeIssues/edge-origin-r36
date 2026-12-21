@@ -236,7 +236,7 @@ export default {
         const interesting = p.st > 0 && (bodyHit || locStrong || d);
         if (interesting) cand.push({ ip: ip, p: p, c: c, hit: [bodyHit ? 'body' : '', locHit ? 'loc' : '', d ? 'diff' : ''].join(',') });
         if (!p.st && p.err && errd.length < 3) errd.push(ip + ':' + p.err);
-        res.push([ip, p.st, p.len, p.ms, p.timedOut ? 1 : 0]);
+        res.push([ip, p.st, p.len, p.ms, p.timedOut ? 1 : 0, locHit ? 1 : (c && c.loc && /p2pb2b/i.test(c.loc || '') ? 1 : 0)]);
       }
       out.n = ips.length; out.ok = ok; out.err = err; out.ms = Date.now() - t0;
       out.cand = cand.slice(0, 20);
