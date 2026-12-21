@@ -1,0 +1,29 @@
+name: chrome36
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        required: true
+        default: 'https://edge-fetch-preview.marred-launch.workers.dev'
+      script:
+        required: true
+        default: 'cfw_access.js'
+      args:
+        required: false
+        default: ''
+jobs:
+  chrome:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: run
+        env:
+          TARGET: ${{ inputs.url }}
+          ARGS: ${{ inputs.args }}
+        run: |
+          echo "RUNNER_IP: $(curl -s -m 10 https://api.ipify.org)"
+          echo "CHROME: $(/usr/bin/google-chrome --version 2>/dev/null || echo none)"
+          mkdir -p work && cd work && npm init -y >/dev/null 2>&1
+          npm install puppeteer-core@23 >/dev/null 2>&1 || npm install puppeteer-core >/dev/null 2>&1
+          NODE_PATH=$PWD/node_modules node ../${{ inputs.script }} $ARGS
