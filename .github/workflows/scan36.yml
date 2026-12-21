@@ -1,0 +1,72 @@
+name: scan36
+on:
+  workflow_dispatch:
+    inputs:
+      shard:
+        required: true
+        default: '0'
+      shards:
+        required: true
+        default: '8'
+      chunks_file:
+        required: false
+        default: 'chunks_r34.txt'
+      ips_file:
+        required: false
+        default: ''
+      cap:
+        required: false
+        default: '10'
+      both:
+        required: false
+        default: '0'
+      conc:
+        required: false
+        default: '48'
+      to:
+        required: false
+        default: '1200'
+      par:
+        required: false
+        default: '10'
+      max_ips:
+        required: false
+        default: '0'
+      port:
+        required: false
+        default: '80'
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 58
+    steps:
+      - uses: actions/checkout@v4
+      - name: run
+        env:
+          SHARD: ${{ inputs.shard }}
+          SHARDS: ${{ inputs.shards }}
+          CHUNKS_FILE: ${{ inputs.chunks_file }}
+          IPS_FILE: ${{ inputs.ips_file }}
+          CAP: ${{ inputs.cap }}
+          BOTH: ${{ inputs.both }}
+          CONC: ${{ inputs.conc }}
+          TO: ${{ inputs.to }}
+          PAR: ${{ inputs.par }}
+          MAX_IPS: ${{ inputs.max_ips }}
+          PORT: ${{ inputs.port }}
+        run: |
+          echo "RUNNER_IP: $(curl -s -m 10 https://api.ipify.org)"
+          mkdir -p work && cd work && npm init -y >/dev/null 2>&1
+          npm install puppeteer-core@23 >/dev/null 2>&1 || npm install puppeteer-core >/dev/null 2>&1
+          python3 -u ../scan36_run.py
+      - name: upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r36-${{ inputs.shard }}
+          path: |
+            out_*.jsonl
+            stat_*.json
+          if-no-files-found: ignore
+          retention-days: 2
+          overwrite: true

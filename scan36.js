@@ -58,7 +58,7 @@ async function callWorker(ips) {
       if (r.status === 200) {
         try { return JSON.parse(t); } catch (e) { log('BAD_JSON', t.slice(0, 120)); }
       } else {
-        log('HTTP', r.status, 'cf-mitigated=' + r.headers.get('cf-mitigated'), t.slice(0, 100));
+        log('HTTP', r.status, 'cf-mitigated=' + r.headers.get('cf-mitigated'), t.slice(0, 400));
         if (r.headers.get('cf-mitigated') === 'challenge' || r.status === 403) await passChallenge();
       }
     } catch (e) { log('FETCH_ERR', e.message); }

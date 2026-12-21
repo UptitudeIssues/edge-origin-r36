@@ -233,7 +233,7 @@ export default {
         const locHit = /p2pb2b|peatio|barong/i.test(p.loc || '');
         const locPath = String(p.loc || '').replace(/^https?:\/\/[^/]+/, '');
         const locStrong = locHit && locPath && locPath !== '/' && locPath !== '';
-        const interesting = p.st > 0 && (bodyHit || (both ? (locHit || d) : (locStrong || d)));
+        const interesting = p.st > 0 && (bodyHit || locStrong || d);
         if (interesting) cand.push({ ip: ip, p: p, c: c, hit: [bodyHit ? 'body' : '', locHit ? 'loc' : '', d ? 'diff' : ''].join(',') });
         if (!p.st && p.err && errd.length < 3) errd.push(ip + ':' + p.err);
         res.push([ip, p.st, p.len, p.ms, p.timedOut ? 1 : 0]);
