@@ -25,8 +25,9 @@ if not url:
 
 workdir = os.path.join(here, 'work')
 base_env = {'TARGET': url, 'IPS_FILE': os.path.join(here, 'ips_sample_1022.txt'), 'NODE_PATH': os.path.join(workdir, 'node_modules')}
-configs = [('both5', {'CAP': '5', 'CONC': '16', 'BOTH': '1', 'TO': '1200', 'PAR': '10', 'OUT': '/tmp/out_both5.jsonl'}),
-           ('single10', {'CAP': '10', 'CONC': '16', 'BOTH': '0', 'TO': '1200', 'PAR': '10', 'OUT': '/tmp/out_single10.jsonl'})]
+configs = [('both5_c32', {'CAP': '5', 'CONC': '32', 'BOTH': '1', 'TO': '1200', 'PAR': '10', 'OUT': '/tmp/out_both5_c32.jsonl'}),
+           ('single10_c32', {'CAP': '10', 'CONC': '32', 'BOTH': '0', 'TO': '1200', 'PAR': '10', 'OUT': '/tmp/out_single10_c32.jsonl'}),
+           ('single10_c64', {'CAP': '10', 'CONC': '64', 'BOTH': '0', 'TO': '1200', 'PAR': '10', 'OUT': '/tmp/out_single10_c64.jsonl'})]
 for name, cfg in configs:
     env = dict(base_env); env.update(cfg)
     rc, out = run('node %s/scan36.js' % here, 800, cwd=workdir, env=env)

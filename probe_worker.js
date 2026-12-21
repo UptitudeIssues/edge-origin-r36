@@ -43,16 +43,17 @@ async function one(rawUrl, headersObj, cfOpt, maxlen, maskH) {
 
 async function sockProbe(connHost, port, hostHeader, path, timeoutMs, maxBytes) {
   const t0 = Date.now();
+  const to = timeoutMs || 1500;
   let sock = null;
-  try {
+  const req = 'GET ' + (path || '/') + ' HTTP/1.1\r\nHost: ' + hostHeader + '\r\nUser-Agent: ' + UA +
+    '\r\nAccept: */*\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n';
+  const work = (async function () {
     sock = connect({ hostname: connHost, port: port }, { secureTransport: 'off', allowHalfOpen: true });
     const writer = sock.writable.getWriter();
-    const req = 'GET ' + (path || '/') + ' HTTP/1.1\r\nHost: ' + hostHeader + '\r\nUser-Agent: ' + UA +
-      '\r\nAccept: */*\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n';
     await writer.write(new TextEncoder().encode(req));
     const reader = sock.readable.getReader();
     const chunks = []; let total = 0; let timedOut = false;
-    const deadline = Date.now() + (timeoutMs || 3500);
+    const deadline = Date.now() + to;
     while (total < (maxBytes || 2048)) {
       const left = deadline - Date.now();
       if (left <= 0) { timedOut = true; break; }
@@ -66,17 +67,14 @@ async function sockProbe(connHost, port, hostHeader, path, timeoutMs, maxBytes) 
     }
     try { reader.releaseLock(); } catch (e) {}
     try { writer.releaseLock(); } catch (e) {}
-    try { sock.close(); } catch (e) {}
     const all = new Uint8Array(total); let off = 0;
     for (const c of chunks) { all.set(c, off); off += c.length; }
     const text = new TextDecoder().decode(all.slice(0, maxBytes || 2048));
-    const firstLine = text.split('\r\n')[0].slice(0, 120);
     let status = 0;
     const mm = /^HTTP\/1\.[01] (\d{3})/.exec(text);
     if (mm) status = parseInt(mm[1], 10);
-    let body = '';
     const bi = text.indexOf('\r\n\r\n');
-    if (bi >= 0) body = text.slice(bi + 4);
+    const body = bi >= 0 ? text.slice(bi + 4) : '';
     const hdrPart = bi >= 0 ? text.slice(0, bi) : text;
     let loc = '';
     const lm = /\r\nlocation:\s*([^\r\n]+)/i.exec(hdrPart);
@@ -84,14 +82,27 @@ async function sockProbe(connHost, port, hostHeader, path, timeoutMs, maxBytes) 
     let srv = '';
     const sm = /\r\nserver:\s*([^\r\n]+)/i.exec(hdrPart);
     if (sm) srv = sm[1].slice(0, 60);
+    let ct = '';
+    const cm = /\r\ncontent-type:\s*([^\r\n]+)/i.exec(hdrPart);
+    if (cm) ct = cm[1].slice(0, 80);
     return {
-      st: status, len: total, ms: Date.now() - t0, timedOut: timedOut, srv: srv, loc: loc,
+      st: status, len: total, ms: Date.now() - t0, timedOut: timedOut, srv: srv, loc: loc, ct: ct,
       snip: body.replace(/\s+/g, ' ').slice(0, 240),
     };
+  })();
+  let res;
+  try {
+    res = await Promise.race([
+      work,
+      new Promise(function (resolve) { setTimeout(function () { resolve({ t: true }); }, to + 50); }),
+    ]);
   } catch (e) {
-    try { if (sock) sock.close(); } catch (e2) {}
-    return { st: 0, err: String((e && e.message) || e).slice(0, 140), ms: Date.now() - t0 };
+    res = { err: String((e && e.message) || e).slice(0, 140) };
   }
+  try { if (sock) sock.close(); } catch (e) {}
+  if (res && res.t) return { st: 0, timedOut: true, ms: Date.now() - t0 };
+  if (res && res.err) return { st: 0, err: res.err, ms: Date.now() - t0 };
+  return res;
 }
 
 export default {
@@ -207,24 +218,29 @@ export default {
       let ok = 0, err = 0;
       const res = [];
       const cand = [];
+      const errd = [];
       for (const ip of ips) {
         const o = byIp[ip]; const p = o.p || { st: 0 }; const c = o.c || null;
         if (!p.st) err++; else ok++;
         const norm = function (x) { return String(x || '').split(host).join('<H>').toLowerCase(); };
         let d = false;
         if (c) {
-          d = (p.st !== c.st) || (p.len !== c.len) || (norm(p.loc) !== norm(String(c.loc || '').split(ctrl).join('<H>'))) ||
+          d = (p.st !== c.st) || (norm(p.loc) !== norm(String(c.loc || '').split(ctrl).join('<H>'))) ||
             (norm(p.snip) !== String(c.snip || '').split(ctrl).join('<H>').toLowerCase()) ||
             (!!p.timedOut !== !!c.timedOut);
         }
         const bodyHit = /peatio|barong|ticker_id|base_unit|quote_unit|p2pb2b|maintenance/i.test(norm(p.snip || ''));
         const locHit = /p2pb2b|peatio|barong/i.test(p.loc || '');
-        const interesting = p.st > 0 && (bodyHit || locHit || d);
+        const locPath = String(p.loc || '').replace(/^https?:\/\/[^/]+/, '');
+        const locStrong = locHit && locPath && locPath !== '/' && locPath !== '';
+        const interesting = p.st > 0 && (bodyHit || (both ? (locHit || d) : (locStrong || d)));
         if (interesting) cand.push({ ip: ip, p: p, c: c, hit: [bodyHit ? 'body' : '', locHit ? 'loc' : '', d ? 'diff' : ''].join(',') });
+        if (!p.st && p.err && errd.length < 3) errd.push(ip + ':' + p.err);
         res.push([ip, p.st, p.len, p.ms, p.timedOut ? 1 : 0]);
       }
       out.n = ips.length; out.ok = ok; out.err = err; out.ms = Date.now() - t0;
       out.cand = cand.slice(0, 20);
+      out.errd = errd;
       out.r = res;
       return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json' } });
     }
@@ -264,7 +280,7 @@ export default {
           let d = false;
           if (r.c) {
             const c = r.c;
-            d = (p.st !== c.st) || (p.len !== c.len) || (p.loc !== c.loc) || (p.st === 0) !== (c.st === 0);
+            d = (p.st !== c.st) || (p.loc !== c.loc) || (p.st === 0) !== (c.st === 0);
           }
           const interesting = (p.st !== 0) && ((p.sig && p.sig !== '') || locHit || d || (p.st === 200 && /json/.test(p.ct || '')));
           if (interesting) cand.push({ ip: r.ip, p: p, c: r.c });
