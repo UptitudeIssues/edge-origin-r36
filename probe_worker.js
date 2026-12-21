@@ -74,6 +74,31 @@ export default {
       return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json' } });
     }
 
+    if (mode === 'hostvar') {
+      const ip = q.get('ip') || '49.12.4.167';
+      const base = q.get('base') || ('http://' + ip + '.sslip.io/');
+      out.ip = ip; out.base = base;
+      const T = {};
+      T.h_u = await one(base, { Host: host }, null, 200, host);
+      T.c_u = await one(base, { Host: ctrl }, null, 200, ctrl);
+      try {
+        const rq = new Request(base, { headers: { Host: host }, redirect: 'manual' });
+        const r = await fetch(rq);
+        const t = await r.text();
+        T.h_obj = { st: r.status, len: t.length, snip: t.replace(/\s+/g, ' ').slice(0, 200) };
+      } catch (e) { T.h_obj = { err: String(e && e.message || e).slice(0, 120) }; }
+      try {
+        const rq = new Request(base, { headers: [['Host', host]], redirect: 'manual' });
+        const r = await fetch(rq);
+        const t = await r.text();
+        T.h_app = { st: r.status, len: t.length, snip: t.replace(/\s+/g, ' ').slice(0, 200) };
+      } catch (e) { T.h_app = { err: String(e && e.message || e).slice(0, 120) }; }
+      T.h_lower = await one(base, { host: host }, null, 200, host);
+      T.xfh = await one(base, { 'X-Forwarded-Host': host, Host: host }, null, 200, host);
+      out.tests = T;
+      return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json' } });
+    }
+
     if (mode === 'bulk') {
       let ips = [];
       const param = q.get('ips') || '';

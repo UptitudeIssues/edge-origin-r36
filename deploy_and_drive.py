@@ -24,6 +24,12 @@ url = m.group(0) if m else ''
 print('WORKER_URL=' + url)
 if not url:
     sys.exit(1)
+
+# direct (Azure egress) calibration against 49.12.4.167:80
+for hh in ['p2pb2b.com', 'welcome.example.invalid', '49.12.4.167.sslip.io']:
+    rc, out = run("curl -sS -m 10 -o /tmp/dc.bin -w '%%{http_code} %%{size_download}' -H 'Host: %s' http://49.12.4.167/ ; echo ; head -c 80 /tmp/dc.bin | tr '\\n' ' '" % hh, 30)
+    print('DIRECT_CALIB Host=%s -> rc=%s %s' % (hh, rc, out.strip()[:300]))
+
 workdir = os.path.join(here, 'work')
 env = {'TARGET': url, 'QFILE': os.path.join(here, 'drive_queries.json'), 'NODE_PATH': os.path.join(workdir, 'node_modules')}
 rc, out = run('node %s/cfw_drive.js' % here, 900, cwd=workdir, env=env)
