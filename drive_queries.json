@@ -1,4 +1,5 @@
 [
- {"name": "sock80_49_12_4_167", "qs": "?mode=sock&sock=http&ip=49.12.4.167&port=80&host=p2pb2b.com"},
- {"name": "sock443_49_12_65_116", "qs": "?mode=sock&sock=tls&ip=49.12.65.116&port=443&host=p2pb2b.com"}
+ {"name": "sock80_ip_49_12_4_167", "qs": "?mode=sock&ip=49.12.4.167&port=80&host=p2pb2b.com&ctrl=welcome.example.invalid"},
+ {"name": "sock80_dns_49_12_4_167", "qs": "?mode=sock&ip=49.12.4.167&port=80&dns=1&host=p2pb2b.com&ctrl=welcome.example.invalid"},
+ {"name": "sock80_ip_116_202_3_43", "qs": "?mode=sock&ip=116.202.3.43&port=80&host=p2pb2b.com&ctrl=welcome.example.invalid"}
 ]

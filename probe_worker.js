@@ -41,39 +41,56 @@ async function one(rawUrl, headersObj, cfOpt, maxlen, maskH) {
 }
 
 
-async function sockProbe(ip, port, opts, tlsOpts, reqStr, maxBytes, timeoutMs) {
+async function sockProbe(connHost, port, hostHeader, path, timeoutMs, maxBytes) {
   const t0 = Date.now();
+  let sock = null;
   try {
-    let sock = connect({ hostname: ip, port: port }, opts || {});
-    if (tlsOpts) {
-      let s2 = sock.startTls(tlsOpts);
-      if (s2 && typeof s2.then === 'function') s2 = await s2;
-      sock = s2;
-    }
+    sock = connect({ hostname: connHost, port: port }, { secureTransport: 'off', allowHalfOpen: true });
     const writer = sock.writable.getWriter();
-    await writer.write(new TextEncoder().encode(reqStr));
-    try { await writer.close(); } catch (e) {}
+    const req = 'GET ' + (path || '/') + ' HTTP/1.1\r\nHost: ' + hostHeader + '\r\nUser-Agent: ' + UA +
+      '\r\nAccept: */*\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n';
+    await writer.write(new TextEncoder().encode(req));
     const reader = sock.readable.getReader();
-    const chunks = []; let total = 0;
-    const deadline = Date.now() + (timeoutMs || 4000);
+    const chunks = []; let total = 0; let timedOut = false;
+    const deadline = Date.now() + (timeoutMs || 3500);
     while (total < (maxBytes || 2048)) {
+      const left = deadline - Date.now();
+      if (left <= 0) { timedOut = true; break; }
       const rd = await Promise.race([
         reader.read(),
-        new Promise(function (res) { setTimeout(function () { res({ timeout: true }); }, Math.max(1, deadline - Date.now())); }),
+        new Promise(function (res) { setTimeout(function () { res({ t: true }); }, left); }),
       ]);
-      if (rd.timeout) break;
+      if (rd.t) { timedOut = true; break; }
       if (rd.done) break;
       if (rd.value) { chunks.push(rd.value); total += rd.value.length; }
-      if (Date.now() > deadline) break;
     }
     try { reader.releaseLock(); } catch (e) {}
+    try { writer.releaseLock(); } catch (e) {}
     try { sock.close(); } catch (e) {}
     const all = new Uint8Array(total); let off = 0;
     for (const c of chunks) { all.set(c, off); off += c.length; }
     const text = new TextDecoder().decode(all.slice(0, maxBytes || 2048));
-    return { len: total, ms: Date.now() - t0, snip: text.replace(/\r/g, '').replace(/\s+/g, ' ').slice(0, 700) };
+    const firstLine = text.split('\r\n')[0].slice(0, 120);
+    let status = 0;
+    const mm = /^HTTP\/1\.[01] (\d{3})/.exec(text);
+    if (mm) status = parseInt(mm[1], 10);
+    let body = '';
+    const bi = text.indexOf('\r\n\r\n');
+    if (bi >= 0) body = text.slice(bi + 4);
+    const hdrPart = bi >= 0 ? text.slice(0, bi) : text;
+    let loc = '';
+    const lm = /\r\nlocation:\s*([^\r\n]+)/i.exec(hdrPart);
+    if (lm) loc = lm[1].slice(0, 160);
+    let srv = '';
+    const sm = /\r\nserver:\s*([^\r\n]+)/i.exec(hdrPart);
+    if (sm) srv = sm[1].slice(0, 60);
+    return {
+      st: status, len: total, ms: Date.now() - t0, timedOut: timedOut, srv: srv, loc: loc,
+      snip: body.replace(/\s+/g, ' ').slice(0, 240),
+    };
   } catch (e) {
-    return { err: String((e && e.message) || e).slice(0, 160), ms: Date.now() - t0 };
+    try { if (sock) sock.close(); } catch (e2) {}
+    return { st: 0, err: String((e && e.message) || e).slice(0, 140), ms: Date.now() - t0 };
   }
 }
 
@@ -140,20 +157,66 @@ export default {
     if (mode === 'sock') {
       const ip = q.get('ip') || '49.12.4.167';
       const port = parseInt(q.get('port') || '80', 10);
-      const sch = q.get('sock') || 'http';
-      out.ip = ip; out.port = port;
+      const useDns = q.get('dns') === '1';
+      const connHost = useDns ? (ip + '.sslip.io') : ip;
+      const path = q.get('path') || '/';
+      const to = parseInt(q.get('to') || '4000', 10);
+      out.ip = ip; out.port = port; out.connHost = connHost;
       const T = {};
-      const reqHttp = 'GET / HTTP/1.1\r\nHost: ' + host + '\r\nUser-Agent: ' + UA + '\r\nAccept: */*\r\nConnection: close\r\n\r\n';
-      const reqCtrl = 'GET / HTTP/1.1\r\nHost: ' + ctrl + '\r\nUser-Agent: ' + UA + '\r\nAccept: */*\r\nConnection: close\r\n\r\n';
-      if (sch === 'http' || sch === 'both') {
-        T.sock80_host = await sockProbe(ip, port, { secureTransport: 'off' }, null, reqHttp, 2048, 5000);
-        T.sock80_ctrl = await sockProbe(ip, port, { secureTransport: 'off' }, null, reqCtrl, 2048, 5000);
-      }
-      if (sch === 'tls' || sch === 'both') {
-        T.tls_starttls_sni = await sockProbe(ip, port, { secureTransport: 'starttls' }, { expectedServerHostname: host }, reqHttp, 2048, 6000);
-        T.tls_on = await sockProbe(ip, port, { secureTransport: 'on' }, null, reqHttp, 2048, 6000);
-      }
+      T.host = await sockProbe(connHost, port, host, path, to, 3072);
+      T.ctrl = await sockProbe(connHost, port, ctrl, path, to, 3072);
+      if (q.get('www') === '1') T.www = await sockProbe(connHost, port, 'www.' + host, path, to, 3072);
       out.tests = T;
+      return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json' } });
+    }
+
+    if (mode === 'sockbulk') {
+      let ips = [];
+      const param = q.get('ips') || '';
+      if (param) ips = param.split(',');
+      else {
+        try { const j = await request.json(); ips = j.ips || []; } catch (e) { out.err = 'bad body'; }
+      }
+      ips = ips.map(function (x) { return String(x).trim(); }).filter(Boolean);
+      const cap = parseInt(q.get('cap') || '12', 10);
+      ips = ips.slice(0, cap);
+      const port = parseInt(q.get('port') || '80', 10);
+      const path = q.get('path') || '/';
+      const to = parseInt(q.get('to') || '3000', 10);
+      const both = (q.get('both') || '1') === '1';
+      const useDns = q.get('dns') === '1';
+      const par = parseInt(q.get('par') || '6', 10);
+      const t0 = Date.now();
+      const res = [];
+      const cand = [];
+      let ok = 0, err = 0;
+      for (let base = 0; base < ips.length; base += par) {
+        const batch = ips.slice(base, base + par);
+        const rs = await Promise.all(batch.map(async function (ip) {
+          const ch = useDns ? (ip + '.sslip.io') : ip;
+          const p = await sockProbe(ch, port, host, path, to, 1536);
+          let c = null;
+          if (both) c = await sockProbe(ch, port, ctrl, path, to, 1536);
+          return { ip: ip, p: p, c: c };
+        }));
+        for (const r of rs) {
+          const p = r.p;
+          if (!p.st) err++; else ok++;
+          const locHit = /p2pb2b|peatio|barong/i.test(p.loc || '');
+          const bodyHit = /peatio|barong|ticker_id|base_unit|quote_unit|p2pb2b/i.test(maskHost(p.snip || '', host));
+          let d = false;
+          if (r.c) {
+            const c = r.c;
+            d = (p.st !== c.st) || (p.len !== c.len) || (p.loc !== c.loc) || (p.snip !== c.snip);
+          }
+          const interesting = p.st > 0 && (locHit || bodyHit || d);
+          if (interesting) cand.push({ ip: r.ip, p: p, c: r.c });
+          res.push([r.ip, p.st, p.len, p.ms, p.timedOut ? 1 : 0]);
+        }
+      }
+      out.n = ips.length; out.ok = ok; out.err = err; out.ms = Date.now() - t0;
+      out.cand = cand.slice(0, 20);
+      out.r = res;
       return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json' } });
     }
 
