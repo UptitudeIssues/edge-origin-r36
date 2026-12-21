@@ -38,7 +38,7 @@ def main():
     if not cfg.get('skip_deploy'):
         rc, out = sh('cd %s && npx -y cf@latest deploy --temporary-account 2>&1 | tail -45' % proj, 400)
         print('DEPLOY rc=%s' % rc, out[-3500:])
-        m = re.search(r'https://[a-z0-9-]+\.workers\.dev', out)
+        m = re.search(r'https://[a-z0-9.-]+\.workers\.dev', out)
         url = m.group(0) if m else ''
     else:
         url = cfg.get('worker_url', '')
