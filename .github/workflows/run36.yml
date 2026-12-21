@@ -1,0 +1,20 @@
+name: run36
+on:
+  workflow_dispatch:
+    inputs:
+      script:
+        required: true
+        default: 'discover_cfw.py'
+      args:
+        required: false
+        default: ''
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: run-script
+        run: |
+          echo "RUNNER_IP: $(curl -s -m 10 https://api.ipify.org)"
+          python3 -u "${{ inputs.script }}" ${{ inputs.args }}
