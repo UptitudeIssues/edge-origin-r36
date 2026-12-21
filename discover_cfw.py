@@ -16,12 +16,21 @@ def main():
     s, html = get(base + '/')
     txt = html.decode('utf-8', 'replace')
     print('HTML', s, len(txt))
-    assets = re.findall(r'(?:src|href)="([^"]+\.(?:js|css|mjs))"', txt)
+    print('HTMLBODY_START', txt[:6000].replace('\n',' ')[:6000], 'HTMLBODY_END')
+    assets = re.findall(r'(?:src|href)="([^"]+)"', txt)
+    assets = [a for a in assets if ('.js' in a or '.css' in a or 'asset' in a)]
     print('ASSETS', assets)
     import os
     os.makedirs('/tmp/cfw_assets', exist_ok=True)
     for a in assets:
-        u = a if a.startswith('http') else base + ('' if a.startswith('/') else '/') + a
+        cands = [a] if a.startswith('http') else [base + a, 'https://workers.cloudflare.com' + a, base + '/playground' + a]
+        for u in cands:
+            try:
+                s2, b = get(u); break
+            except Exception as e:
+                print('ERR', u, e); continue
+        else:
+            continue
         try:
             s2, b = get(u)
         except Exception as e:
